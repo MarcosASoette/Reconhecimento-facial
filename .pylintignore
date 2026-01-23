@@ -1,0 +1,3 @@
+# Ignorar erros do módulo cv2 (compiled C++)
+cv2
+opencv-python
