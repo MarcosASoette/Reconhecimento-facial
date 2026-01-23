@@ -1,0 +1,98 @@
+# Arquivos Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environments
+venv/
+.venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Testes
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.hypothesis/
+
+# Banco de dados
+*.db
+*.sqlite
+*.sqlite3
+data/*.db
+
+# Logs
+*.log
+logs/
+*.log.*
+
+# Relatórios gerados
+relatorios/*.csv
+relatorios/*.html
+relatorios/*.json
+
+# Temporários
+*.tmp
+*.temp
+~$*
+.~lock.*
+
+# Fotos/Imagens (mantém structure)
+known_faces/*
+!known_faces/.gitkeep
+
+# Cache
+.cache/
+*.cache
+.mypy_cache/
+
+# Ambiente
+.env
+.env.local
+.env.*.local
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
+.swp
+.swo
+
+# Executáveis compilados
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Distribuição
+*.zip
+*.tar.gz
+*.rar
+build_exe/

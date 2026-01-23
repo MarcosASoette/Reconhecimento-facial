@@ -1,0 +1,12 @@
+{
+  "typeCheckingMode": "off",
+  "reportMissingImports": false,
+  "reportMissingModuleSource": false,
+  "reportMissingTypeStubs": false,
+  "reportGeneralTypeIssues": false,
+  "reportPrivateImportUsage": false,
+  "reportUndefinedVariable": false,
+  "exclude": ["**/node_modules", "**/__pycache__", ".venv", "venv"],
+  "venvPath": ".",
+  "venv": ".venv"
+}
