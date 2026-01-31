@@ -1,0 +1,96 @@
+# Diretórios do sistema operacional
+../.anaconda/
+../../.cache/
+../../.conda/
+../../.condarc/
+../../.continuum/
+../../.copilot/
+../../.dbclient/
+../../.docker/
+../../.gitconfig
+../../.idlerc/
+../../.ipynb_checkpoints/
+../../.ipython/
+../../.jupyter/
+../../.lesshst
+../../.openjfx/
+../../.thumbnails/
+../../.vscode/
+../../3D Objects/
+../../AppData/
+../../Contacts/
+../../Documents/
+../../Downloads/
+../../Favorites/
+../../Links/
+../../Music/
+../../Pictures/
+../../PyCharmMiscProject/
+../../Saved Games/
+../../Searches/
+../../Videos/
+../../anaconda3/
+../../OneDrive/
+../../NTUSER.DAT*
+../../jcef_*.log
+../../ntuser.dat.*
+../../comeco.ipynb
+../../Untitled*.ipynb
+../../emac-uuid
+
+# Diretórios do Desktop
+../Desafio_SOLID/
+../SOLID/
+../Scripts/
+../chat-flask/
+../modulo/
+../mvc/
+../sistema/
+../typing/
+
+# Arquivos do Desktop
+../CrystalDiskInfo.lnk
+../DBeaver.lnk
+../DZSALauncher.lnk
+../Dayz.lnk
+../Discord.lnk
+../Docker Desktop.lnk
+../MSI Afterburner.lnk
+../Reconhecimento Facial.lnk
+../Rockstar Games Launcher.lnk
+../TLauncher.lnk
+../Ubisoft Connect.lnk
+../desktop.ini
+../uopilot_241_b004.exe
+../Info Soette/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+*.egg
+.venv/
+venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Banco de dados local
+data/*.db
+*.db
+
+# Imagens de rosto (grandes)
+known_faces/*
+!known_faces/README.md
+
+# Logs
+logs/
+*.log
+
+# Relatórios gerados
+relatorios/
