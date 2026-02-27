@@ -9,8 +9,7 @@ import cv2
 from PIL import Image, ImageTk
 import threading
 from datetime import datetime
-import os
-from pathlib import Path
+import time
 
 
 class JanelaReconhecimento(tk.Toplevel):
@@ -24,8 +23,19 @@ class JanelaReconhecimento(tk.Toplevel):
         
         self.rodando = False
         self.camera = None
+        self.frame_lock = threading.Lock()
+        self.latest_frame = None
+        self.latest_results = []
+        self.ui_job = None
+        
+        # Cache de reconhecimentos para suavizar porcentagem
+        self.cache_reconhecimentos = {}  # {nome: [confiancas]}
+        self.tamanho_cache = 5  # Últimos 5 valores para média
         
         self.setup_ui()
+        
+        # Garante que a câmera seja liberada ao fechar a janela
+        self.protocol("WM_DELETE_WINDOW", self.fechar_janela)
     
     def setup_ui(self):
         """Configura a interface"""
@@ -73,62 +83,143 @@ class JanelaReconhecimento(tk.Toplevel):
     
     def iniciar_camera(self):
         """Inicia a captura da câmera"""
-        self.rodando = True
-        self.btn_iniciar.config(state=tk.DISABLED)
-        self.btn_parar.config(state=tk.NORMAL)
-        
-        self.camera = cv2.VideoCapture(0)
-        
-        # Inicia thread de captura
-        threading.Thread(target=self.captura_loop, daemon=True).start()
+        try:
+            if self.rodando:
+                return
+            self.rodando = True
+            self.btn_iniciar.config(state=tk.DISABLED)
+            self.btn_parar.config(state=tk.NORMAL)
+            
+            # Inicia thread de captura imediatamente
+            threading.Thread(target=self.captura_loop, daemon=True).start()
+            self._agendar_ui_update()
+        except (RuntimeError, ValueError) as e:
+            messagebox.showerror("Erro", f"Erro ao iniciar câmera: {e}")
+            self.rodando = False
+            self.btn_iniciar.config(state=tk.NORMAL)
+            self.btn_parar.config(state=tk.DISABLED)
+
+    def _agendar_ui_update(self):
+        """Atualiza UI no thread principal para evitar piscar"""
+        if not self.rodando:
+            return
+
+        frame = None
+        resultados = []
+        with self.frame_lock:
+            if self.latest_frame is not None:
+                frame = self.latest_frame.copy()
+            if self.latest_results:
+                resultados = self.latest_results[:]
+                self.latest_results.clear()
+
+        if frame is not None:
+            try:
+                frame_pequeno = cv2.resize(frame, (640, 480))
+                frame_rgb = cv2.cvtColor(frame_pequeno, cv2.COLOR_BGR2RGB)
+                imagem_pil = Image.fromarray(frame_rgb)
+                imagem_tk = ImageTk.PhotoImage(imagem_pil)
+                self.video_label.imgtk = imagem_tk
+                self.video_label.config(image=imagem_tk, text="")
+            except (RuntimeError, ValueError):
+                pass
+
+        if resultados:
+            for resultado in resultados:
+                nome = resultado.nome
+                confianca = resultado.confianca
+
+                if nome not in self.cache_reconhecimentos:
+                    self.cache_reconhecimentos[nome] = []
+                self.cache_reconhecimentos[nome].append(confianca)
+                if len(self.cache_reconhecimentos[nome]) > self.tamanho_cache:
+                    self.cache_reconhecimentos[nome].pop(0)
+
+                confianca_suavizada = sum(self.cache_reconhecimentos[nome]) / len(self.cache_reconhecimentos[nome])
+
+                items = self.tree.get_children()
+                if not items or self.tree.item(items[0])['values'][0] != nome:
+                    self.tree.insert('', 0, values=(
+                        nome,
+                        f"{confianca_suavizada:.0%}",
+                        datetime.now().strftime("%H:%M:%S")
+                    ))
+                    items = self.tree.get_children()
+                    while len(items) > 10:
+                        self.tree.delete(items[-1])
+                        items = self.tree.get_children()
+
+        self.ui_job = self.after(25, self._agendar_ui_update)
     
     def captura_loop(self):
         """Loop principal de captura"""
+        # Inicializa câmera na thread para não travar a UI
+        self.camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+        if not self.camera.isOpened():
+            self.camera = cv2.VideoCapture(0)
+        
+        if not self.camera.isOpened():
+            self.rodando = False
+            self.after(0, lambda: messagebox.showerror("Erro", "Não foi possível abrir a câmera!"))
+            self.after(0, lambda: self.btn_iniciar.config(state=tk.NORMAL))
+            self.after(0, lambda: self.btn_parar.config(state=tk.DISABLED))
+            return
+        
+        # Otimiza câmera
+        self.camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+        self.camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+        self.camera.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        
+        frame_count = 0
+        frame_display = None
+        
         while self.rodando and self.camera:
             ret, frame = self.camera.read()
             
             if not ret:
                 break
             
-            # Processa frame com reconhecimento
-            frame_processado, resultados = self.app.reconhecimento.processar_frame_e_registrar(frame)
+            # Processa reconhecimento apenas a cada 3 frames
+            if frame_count % 3 == 0:
+                try:
+                    frame_processado, resultados = self.app.reconhecimento.processar_frame_e_registrar(frame)
+                    frame_display = frame_processado
+                    with self.frame_lock:
+                        self.latest_results.extend(resultados)
+                except (RuntimeError, ValueError) as e:
+                    print(f"Erro no processamento: {e}")
+                    frame_display = frame
+            else:
+                # Usa frame sem processamento para manter fluidez
+                frame_display = frame if frame_display is None else frame_display
             
-            # Atualiza resultados
-            if resultados:
-                for resultado in resultados:
-                    self.tree.insert('', 0, values=(
-                        resultado.nome,
-                        f"{resultado.confianca:.2%}",
-                        datetime.now().strftime("%H:%M:%S")
-                    ))
-                    
-                    # Mantém apenas 20 últimos itens
-                    items = self.tree.get_children()
-                    while len(items) > 20:
-                        self.tree.delete(items[-1])
-                        items = self.tree.get_children()
-            
-            # Redimensiona para exibição
-            frame_pequeno = cv2.resize(frame_processado, (800, 600))
-            frame_rgb = cv2.cvtColor(frame_pequeno, cv2.COLOR_BGR2RGB)
-            
-            # Converte para PIL
-            imagem_pil = Image.fromarray(frame_rgb)
-            imagem_tk = ImageTk.PhotoImage(imagem_pil)
-            
-            # Atualiza label
-            self.video_label.imgtk = imagem_tk
-            self.video_label.config(image=imagem_tk)
-            self.update_idletasks()
+            frame_count += 1
+
+            with self.frame_lock:
+                self.latest_frame = frame_display
+
+            time.sleep(0.005)
     
     def parar_camera(self):
         """Para a câmera"""
         self.rodando = False
         if self.camera:
             self.camera.release()
+            self.camera = None
+        if self.ui_job:
+            try:
+                self.after_cancel(self.ui_job)
+            except RuntimeError:
+                pass
+            self.ui_job = None
         
         self.btn_iniciar.config(state=tk.NORMAL)
         self.btn_parar.config(state=tk.DISABLED)
+    
+    def fechar_janela(self):
+        """Fecha a janela liberando recursos"""
+        self.parar_camera()
+        self.destroy()
 
 
 class JanelaCadastro(tk.Toplevel):
@@ -138,7 +229,8 @@ class JanelaCadastro(tk.Toplevel):
         super().__init__(parent)
         self.app = app
         self.title("Cadastro de Funcionário")
-        self.geometry("600x400")
+        self.geometry("650x700")
+        self.resizable(True, True)
         
         self.camera = None
         self.frame_capturado = None
@@ -147,9 +239,31 @@ class JanelaCadastro(tk.Toplevel):
     
     def setup_ui(self):
         """Configura a interface"""
-        # Frame principal
-        main_frame = ttk.Frame(self, padding="20")
-        main_frame.pack(fill=tk.BOTH, expand=True)
+        # Canvas e Scrollbar para permitir rolagem
+        canvas = tk.Canvas(self)
+        scrollbar = ttk.Scrollbar(self, orient="vertical", command=canvas.yview)
+        
+        # Frame principal dentro do canvas
+        main_frame = ttk.Frame(canvas, padding="20")
+        
+        # Configuração do canvas
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        
+        # Adiciona o frame ao canvas
+        canvas_frame = canvas.create_window((0, 0), window=main_frame, anchor="nw")
+        
+        def configure_scroll(_event):
+            canvas.configure(scrollregion=canvas.bbox("all"))
+            # Atualiza a largura do frame para preencher o canvas
+            canvas.itemconfig(canvas_frame, width=canvas.winfo_width())
+        
+        main_frame.bind("<Configure>", configure_scroll)
+        canvas.bind("<Configure>", lambda e: canvas.itemconfig(canvas_frame, width=e.width))
+        
+        # Configuração do grid
+        main_frame.grid_columnconfigure(1, weight=1)
         
         # Campo: Nome
         ttk.Label(main_frame, text="Nome:").grid(row=0, column=0, sticky=tk.W, pady=5)
@@ -180,14 +294,14 @@ class JanelaCadastro(tk.Toplevel):
         foto_frame = ttk.LabelFrame(main_frame, text="Foto do Rosto", padding="10")
         foto_frame.grid(row=5, column=0, columnspan=2, sticky=tk.EW, pady=10)
         
-        # Label para preview
-        self.foto_label = ttk.Label(foto_frame, text="Nenhuma foto capturada", 
-                                   relief=tk.SUNKEN, width=30, height=6)
-        self.foto_label.pack(fill=tk.BOTH, expand=True)
+        # Label para preview (usar tk.Label ao invés de ttk.Label para suportar height)
+        self.foto_label = tk.Label(foto_frame, text="Nenhuma foto capturada", 
+                                   relief=tk.SUNKEN, width=30, height=4, bg='lightgray')
+        self.foto_label.pack(fill=tk.X, expand=False)
         
         # Botões de foto
         botoes_frame = ttk.Frame(foto_frame)
-        botoes_frame.pack(fill=tk.X, pady=10)
+        botoes_frame.pack(fill=tk.X, pady=5)
         
         ttk.Button(botoes_frame, text="Capturar da Câmera", 
                   command=self.capturar_foto).pack(side=tk.LEFT, padx=5)
@@ -195,15 +309,22 @@ class JanelaCadastro(tk.Toplevel):
         ttk.Button(botoes_frame, text="Selecionar Arquivo", 
                   command=self.selecionar_arquivo).pack(side=tk.LEFT, padx=5)
         
-        # Botões de ação
+        # Separador
+        ttk.Separator(main_frame, orient='horizontal').grid(row=6, column=0, columnspan=2, sticky=tk.EW, pady=10)
+        
+        # Botões de ação (OK e Cancelar) - centralizados
         botoes_acao = ttk.Frame(main_frame)
-        botoes_acao.grid(row=6, column=0, columnspan=2, fill=tk.X, pady=20)
+        botoes_acao.grid(row=7, column=0, columnspan=2, sticky=tk.EW, pady=20)
         
-        ttk.Button(botoes_acao, text="Cadastrar", 
-                  command=self.cadastrar).pack(side=tk.LEFT, padx=5)
+        # Centraliza os botões
+        botoes_acao.grid_columnconfigure(0, weight=1)
+        botoes_acao.grid_columnconfigure(3, weight=1)
         
-        ttk.Button(botoes_acao, text="Cancelar", 
-                  command=self.destroy).pack(side=tk.LEFT, padx=5)
+        ttk.Button(botoes_acao, text="✓ Confirmar Cadastro", 
+                  command=self.cadastrar, width=22).grid(row=0, column=1, padx=5)
+        
+        ttk.Button(botoes_acao, text="✗ Cancelar", 
+                  command=self.destroy, width=22).grid(row=0, column=2, padx=5)
     
     def capturar_foto(self):
         """Captura foto da câmera"""
@@ -298,7 +419,7 @@ class JanelaCadastro(tk.Toplevel):
             messagebox.showinfo("Sucesso", f"Funcionário {nome} cadastrado com sucesso!")
             self.destroy()
         
-        except Exception as e:
+        except (ValueError, RuntimeError) as e:
             messagebox.showerror("Erro", f"Erro ao cadastrar: {e}")
 
 
@@ -446,7 +567,7 @@ class AplicacaoPrincipal(tk.Tk):
         try:
             caminho = self.gerador_relatorios.gerar_relatorio_diario()
             messagebox.showinfo("Sucesso", f"Relatório exportado: {caminho}")
-        except Exception as e:
+        except (OSError, ValueError, RuntimeError) as e:
             messagebox.showerror("Erro", f"Erro ao gerar relatório: {e}")
     
     def _exportar_html(self):
@@ -454,7 +575,7 @@ class AplicacaoPrincipal(tk.Tk):
         try:
             caminho = self.gerador_relatorios.gerar_relatorio_html()
             messagebox.showinfo("Sucesso", f"Relatório exportado: {caminho}")
-        except Exception as e:
+        except (OSError, ValueError, RuntimeError) as e:
             messagebox.showerror("Erro", f"Erro ao gerar relatório: {e}")
     
     def _exportar_mensal(self):
@@ -462,7 +583,7 @@ class AplicacaoPrincipal(tk.Tk):
         try:
             caminho = self.gerador_relatorios.gerar_relatorio_presenca_mensal()
             messagebox.showinfo("Sucesso", f"Relatório mensal exportado: {caminho}")
-        except Exception as e:
+        except (OSError, ValueError, RuntimeError) as e:
             messagebox.showerror("Erro", f"Erro ao gerar relatório: {e}")
     
     def abrir_funcionarios(self):

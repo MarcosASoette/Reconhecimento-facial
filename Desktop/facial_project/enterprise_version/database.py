@@ -4,10 +4,9 @@ Gerencia as operações com SQLite para armazenar dados de funcionários e logs 
 """
 
 import sqlite3
-import os
 from datetime import datetime
 from pathlib import Path
-from typing import List, Dict, Optional, Tuple
+from typing import List, Dict, Optional
 
 
 class DatabaseManager:
@@ -85,7 +84,7 @@ class DatabaseManager:
             funcionario_id = cursor.lastrowid
             return funcionario_id
         except sqlite3.IntegrityError as e:
-            raise ValueError(f"Erro ao cadastrar: {e}")
+            raise ValueError(f"Erro ao cadastrar: {e}") from e
         finally:
             conn.close()
     
@@ -95,7 +94,7 @@ class DatabaseManager:
         cursor = conn.cursor()
         
         cursor.execute('''
-            SELECT id, nome, matricula, email, departamento, cargo, status
+            SELECT id, nome, matricula, email, departamento, cargo, foto_path, status
             FROM funcionarios
             WHERE status = 'ativo'
             ORDER BY nome
@@ -136,7 +135,7 @@ class DatabaseManager:
             
             conn.commit()
             return True
-        except Exception as e:
+        except sqlite3.Error as e:
             print(f"Erro ao registrar acesso: {e}")
             return False
         finally:
@@ -154,7 +153,7 @@ class DatabaseManager:
             ''', (confianca, motivo))
             
             conn.commit()
-        except Exception as e:
+        except sqlite3.Error as e:
             print(f"Erro ao registrar tentativa negada: {e}")
         finally:
             conn.close()
@@ -211,7 +210,7 @@ class DatabaseManager:
             cursor.execute('UPDATE funcionarios SET status = ? WHERE id = ?', ('inativo', funcionario_id))
             conn.commit()
             return True
-        except Exception as e:
+        except sqlite3.Error as e:
             print(f"Erro ao deletar funcionário: {e}")
             return False
         finally:
@@ -247,3 +246,18 @@ class DatabaseManager:
             'funcionarios_presentes': funcionarios_presentes,
             'data': data
         }
+    
+    def limpar_acessos_do_dia(self, data: str = None):
+        """Limpa todos os acessos e tentativas negadas do dia especificado (útil para testes)"""
+        if data is None:
+            data = datetime.now().strftime("%Y-%m-%d")
+        
+        conn = self.get_connection()
+        cursor = conn.cursor()
+        
+        cursor.execute('DELETE FROM acessos WHERE DATE(data_hora) = ?', (data,))
+        cursor.execute('DELETE FROM tentativas_negadas WHERE DATE(data_hora) = ?', (data,))
+        
+        conn.commit()
+        conn.close()
+        print(f"✓ Registros do dia {data} foram limpos")
